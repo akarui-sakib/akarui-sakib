@@ -16,9 +16,9 @@ When I'm not coding, you'll probably find me thinking about my next project — 
 
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/pixel-cat-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/pixel-cat-light.svg">
-    <img src="assets/pixel-cat-light.svg" alt="Pixel Cat wanders through my contribution calendar, collects stars and leaves tiny paw prints. It takes a nap after collecting them." width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/pixel-cat-journey-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/pixel-cat-journey-light.svg">
+    <img src="assets/pixel-cat-journey-light.svg" alt="Pixel Cat walks in from the left, then follows active contribution squares, jumping between columns, collecting stars and leaving paw prints before curling up for a nap." width="100%">
   </picture>
   <sub>Every star represents a day with real public GitHub activity. The cat is animated in SVG; the calendar refreshes automatically.</sub>
 </div>
