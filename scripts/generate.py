@@ -21,8 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets"
 USER = "akarui-sakib"
-W, H = 920, 302
-LEFT, TOP, STEP, CELL = 34, 130, 16, 12
+W, H = 920, 335
+LEFT, TOP, STEP, CELL = 34, 161, 16, 12
+CAT_WIDTH = 72
 
 THEMES = {
     "dark": dict(bg="#292321", panel="#352C28", line="#594638", text="#F4EFE6",
@@ -49,8 +50,19 @@ def cat(width=82, frame=0, sleeping=False):
             f'href="data:image/png;base64,{image}" style="image-rendering:pixelated" '
             f'preserveAspectRatio="xMidYMid meet"/>')
 
-def walk_sprite(width=82):
-    return "".join(f'<g class="stride stride-{f}">{cat(width, frame=f)}</g>' for f in range(8))
+# Additional action-specific artwork: forward-facing walk, anticipation,
+# takeoff, flight, descent, landing and a relaxed stance.
+MOTION_SPRITES = json.loads((OUT / "cat-motion.json").read_text(encoding="utf-8"))
+POSES = ("down_l", "down_mid", "down_r", "crouch", "launch", "air", "descend", "land", "stand", "sleep")
+
+def pose_art(pose):
+    if pose == "sleep":
+        return cat(CAT_WIDTH, sleeping=True)
+    idx = POSES.index(pose)
+    h = CAT_WIDTH * MOTION_SPRITES["height"] / MOTION_SPRITES["width"]
+    return (f'<image x="0" y="0" width="{CAT_WIDTH}" height="{h:.3f}" '
+            f'href="data:image/png;base64,{MOTION_SPRITES["frames"][idx]}" '
+            f'style="image-rendering:pixelated" preserveAspectRatio="xMidYMid meet"/>')
 
 def request(url, data=None, token=None):
     headers = {"User-Agent":"PixelCat-Profile-Calendar/1.0","Accept":"application/json" if data else "text/html"}
@@ -184,6 +196,150 @@ def streak(values):
         current+=1
     return current,longest
 
+def build_motion(active, weeks):
+    """Visit active days in chronological (column, then row) order.
+
+    Adjacent cells in a column are walked down. All other transitions are
+    jumps: a planted crouch, continuous parabolic flight, and a soft landing.
+    A single shared timeline synchronizes poses, foot position and collection.
+    """
+    positions = [(LEFT+d[1]*STEP+CELL/2, TOP+d[2]*STEP+CELL/2, d[1], d[2]) for d in active]
+    first = positions[0][:2] if positions else (LEFT+(weeks-1)*STEP+CELL/2, TOP+3*STEP+CELL/2)
+    x, y = first
+    # Each point: time, ground x/y, airborne height, x/y scale, pitch.
+    points = [(0., x, y, 0., 1., 1., 0.)]
+    poses = [(0., "stand")]
+    hits = []
+    modes = []
+    t = 0.24
+
+    def point(time, x, y, lift=0., sx=1., sy=1., pitch=0.):
+        item = (time,x,y,lift,sx,sy,pitch)
+        if abs(time-points[-1][0]) < 1e-8:
+            points[-1] = item
+        else:
+            assert time > points[-1][0]
+            points.append(item)
+
+    def pose(time, name):
+        if abs(time-poses[-1][0]) < 1e-8:
+            poses[-1] = (time, name)
+        elif poses[-1][1] != name:
+            assert time > poses[-1][0]
+            poses.append((time,name))
+
+    point(t,x,y)
+    if active:
+        hits.append(t)
+    for i, (nx,ny,col,row) in enumerate(positions[1:],1):
+        prev = positions[i-1]
+        adjacent = col == prev[2] and row == prev[3]+1
+        mode = "walk" if adjacent else "jump"
+        modes.append(mode)
+        if adjacent:
+            # A short, consistent front-facing stride. Continuous downward
+            # motion, no mid-column pauses, no sideways sliding or bouncing.
+            seconds = .44
+            point(t,x,y)
+            for u,art,sy in ((0.,"down_l",1.),(.25,"down_mid",.988),
+                             (.5,"down_r",1.),(.75,"down_mid",.988)):
+                pose(t+u*seconds,art)
+                point(t+u*seconds,x,y+(ny-y)*u,sy=sy)
+            t += seconds
+            point(t,nx,ny)
+            hits.append(t)
+        else:
+            # Anticipation: paws stay planted while the cat lowers its body.
+            point(t,x,y)
+            pose(t,"crouch")
+            prep=.18
+            point(t+prep*.52,x,y,sx=1.015,sy=.97)
+            t += prep
+            point(t,x,y)
+            pose(t,"launch")
+            distance = math.hypot(nx-x,ny-y)
+            seconds = min(1.85, .43+.067*math.sqrt(distance))
+            height = min(47., 19.+.11*distance)
+            # Leave the heading panel clear, including jumps from top-row cells.
+            for k in range(1,24):
+                u=k/24
+                ground_y=y+(ny-y)*u
+                height=min(height,(ground_y-137.)/(4*u*(1-u)))
+            height=max(10.,height)
+            # Sample one smooth ballistic arc. The shadow follows the ground
+            # and changes size independently from the airborne character.
+            pose(t+seconds*.22,"air")
+            pose(t+seconds*.72,"descend")
+            for k in range(1,25):
+                u=k/24
+                lift=4*height*u*(1-u)
+                pitch = -5*math.sin(2*math.pi*u) if nx!=x else 0.
+                point(t+seconds*u,x+(nx-x)*u,y+(ny-y)*u,lift,pitch=pitch)
+            t += seconds
+            hits.append(t)
+            pose(t,"land")
+            # Small weight absorption and recovery; no overshoot or teleport.
+            point(t+.07,nx,ny,sx=1.025,sy=.96)
+            t += .16
+            point(t,nx,ny)
+            pose(t,"stand")
+        x,y=nx,ny
+
+    # Stand briefly, then settle down on the last contribution square.
+    pose(t,"stand")
+    travel=t
+    settle=t+.65
+    pose(settle,"sleep")
+    point(settle,x,y)
+    fade=settle+3.7
+    duration=fade+.35
+    point(fade,x,y)
+    point(duration,x,y)
+    return dict(points=points,poses=poses,hits=hits,modes=modes,first=first,
+                last=(x,y),travel=travel,settle=settle,fade=fade,duration=duration)
+
+
+def motion_css(m):
+    duration=m["duration"]
+    pc=lambda t: f"{100*t/duration:.6f}%"
+    css=[]
+    def keys(name, values):
+        css.append("@keyframes "+name+"{"+''.join(f"{pc(t)}{{{v}}}" for t,v in values)+"}")
+    def animation(cls,name):
+        return f".{cls}{{animation:{name} {duration:.6f}s linear infinite}}"
+    travel=[]; body=[]; shadows=[]
+    for t,x,y,lift,sx,sy,pitch in m["points"]:
+        travel.append((t,f"transform:translate({x:.4f}px,{y:.4f}px)"))
+        body.append((t,f"transform:translateY({-lift:.4f}px) rotate({pitch:.4f}deg) scale({sx:.4f},{sy:.4f})"))
+        shrink=1-.42*min(1,lift/44)
+        shadows.append((t,f"transform:scale({shrink:.4f});opacity:{.35-.16*min(1,lift/44):.4f}"))
+    keys("route",travel); keys("bodyArc",body); keys("shadowArc",shadows)
+    css.extend([animation("route","route"),animation("airbody","bodyArc"),animation("groundShadow","shadowArc")])
+    # Exact discrete pose changes; no overlapping or flickering sprites.
+    for name in POSES:
+        seq=[]
+        for t,pose in m["poses"]:
+            state="opacity:1" if name==pose else "opacity:0"
+            if not seq or seq[-1][1]!=state:
+                seq.append((t,state))
+        seq.append((duration,seq[-1][1]))
+        keys("pose_"+name,seq)
+        css.append(f".pose-{name}{{opacity:{1 if m['poses'][0][1]==name else 0};animation:pose_{name} {duration:.6f}s steps(1,end) infinite}}")
+    keys("visible",[(0,"opacity:0"),(.2,"opacity:1"),(m["fade"],"opacity:1"),(duration,"opacity:0")])
+    keys("meow",[(0,"opacity:0"),(m["travel"],"opacity:0"),(m["travel"]+.09,"opacity:1"),(m["settle"]-.12,"opacity:1"),(m["settle"],"opacity:0"),(duration,"opacity:0")])
+    keys("dream",[(0,"opacity:0"),(m["settle"],"opacity:0"),(m["settle"]+.2,"opacity:1"),(m["fade"],"opacity:1"),(duration,"opacity:0")])
+    css.extend([animation("catVisibility","visible"),animation("meow","meow"),animation("dream","dream")])
+    for i,t in enumerate(m["hits"]):
+        pre=max(0,t-.025)
+        after=min(duration,t+.23)
+        keys(f"c{i}",[(0,"opacity:1"),(pre,"opacity:1"),(t,"opacity:0"),(duration,"opacity:0")])
+        keys(f"b{i}",[(0,"opacity:0"),(pre,"opacity:0"),(t,"opacity:1"),(after,"opacity:0"),(duration,"opacity:0")])
+        keys(f"p{i}",[(0,"opacity:0"),(t,"opacity:0"),(after,"opacity:1"),(duration,"opacity:1")])
+    x,y=m["last"]
+    css.append(f'@media (prefers-reduced-motion:reduce){{.route,.airbody,.groundShadow,.catVisibility,.pose,.meow,.dream,.star,.spark,.paw{{animation:none!important}}.route{{transform:translate({x}px,{y}px)!important}}.pose,.meow,.spark,.paw{{opacity:0!important}}.pose-sleep,.dream,.catVisibility{{opacity:1!important}}}}')
+    return "".join(css)
+
+
 def render(days, start, end, theme, bootstrap=False):
     p=THEMES[theme]
     sunday=start-dt.timedelta(days=(start.weekday()+1)%7)
@@ -199,74 +355,14 @@ def render(days, start, end, theme, bootstrap=False):
     counts=[d[3] for d in dated if d[4]>0]
     has_counts=all(c is not None for c in counts)
     total=sum(c for c in counts if c is not None) if has_counts else None
-    # Walk at a distance-based pace rather than bobbing between calendar cells.
-    # Each successful collection gets a short planted stance.
-    positions=[(LEFT+d[1]*STEP+CELL/2, TOP+d[2]*STEP+CELL/2) for d in active]
-    start_pos=(45,TOP+50)
-    if not positions:
-        positions=[(LEFT+(weeks-1)*STEP,TOP+40)]
-    previous=start_pos
-    segments=[]
-    for x,y in positions:
-        distance=math.hypot(x-previous[0],y-previous[1])
-        segments.append(max(.25,distance/45)+.14)
-        previous=x,y
-    base_travel=sum(segments)
-    # Dense calendars run a little faster; sparse calendars retain a true stroll.
-    travel=min(86,max(16,base_travel))
-    duration=travel+6
-    scale=travel/base_travel
-    css=[]
-    points=[(0,*start_pos)]
-    elapsed=0
-    for i,((x,y),segment) in enumerate(zip(positions,segments)):
-        pause=min(.14*scale,.18)
-        elapsed+=segment*scale-pause
-        hit=elapsed/duration*100
-        points.append((hit,x,y))
-        elapsed+=pause
-        points.append((elapsed/duration*100,x,y))
-        if active:
-            pre=max(0,hit-.06)
-            after=min(98,hit+max(.3,65/duration))
-            css.append(f'@keyframes c{i}{{0%,{pre:.3f}%{{opacity:1}}{hit:.3f}%,100%{{opacity:0}}}}')
-            css.append(f'@keyframes b{i}{{0%,{pre:.3f}%{{opacity:0}}{hit:.3f}%{{opacity:1}}{after:.3f}%,100%{{opacity:0}}}}')
-            css.append(f'@keyframes p{i}{{0%,{pre:.3f}%{{opacity:0}}{after:.3f}%,100%{{opacity:1}}}}')
-    last=points[-1]
-    end_time=travel/duration*100
-    meow_end=(travel+1.5)/duration*100
-    sleep_time=(travel+1.7)/duration*100
-    fade_time=(duration-.5)/duration*100
-    points.extend([(fade_time,last[1],last[2]),(100,*start_pos)])
-    path="".join(f"{t:.5f}%{{transform:translate({x:.2f}px,{y:.2f}px)}}" for t,x,y in points)
-    css.extend([
-        "@keyframes route{"+path+"}",
-        f"@keyframes meow{{0%,{end_time:.3f}%{{opacity:0}}{end_time+.1:.3f}%,{meow_end:.3f}%{{opacity:1}}{sleep_time:.3f}%,100%{{opacity:0}}}}",
-        f"@keyframes walkOn{{0%,{end_time-.04:.3f}%{{opacity:1}}{end_time:.3f}%,100%{{opacity:0}}}}",
-        f"@keyframes restOn{{0%,{end_time-.04:.3f}%{{opacity:0}}{end_time:.3f}%,{sleep_time-.04:.3f}%{{opacity:1}}{sleep_time:.3f}%,100%{{opacity:0}}}}",
-        f"@keyframes sleep{{0%,{sleep_time-.04:.3f}%{{opacity:0}}{sleep_time:.3f}%,{fade_time:.3f}%{{opacity:1}}100%{{opacity:0}}}}",
-        f"@keyframes disappear{{0%,{fade_time-.8:.3f}%{{opacity:1}}{fade_time:.3f}%,100%{{opacity:0}}}}",
-        f'.route{{animation:route {duration:.3f}s linear infinite;transform:translate(45px,{TOP+50}px)}}',
-        f'.catVisibility{{animation:disappear {duration:.3f}s linear infinite}}',
-        f'.walking{{animation:walkOn {duration:.3f}s linear infinite}}',
-        f'.rest{{opacity:0;animation:restOn {duration:.3f}s linear infinite}}',
-        f'.sleep{{opacity:0;animation:sleep {duration:.3f}s linear infinite}}',
-        f'.meow{{opacity:0;animation:meow {duration:.3f}s linear infinite}}',
-        '.stride{opacity:0}.stride-0{opacity:1}',
-    ])
-    for frame in range(8):
-        begin=frame*12.5
-        finish=(frame+1)*12.5
-        keys=(f"0%{{opacity:1}}{finish}%{{opacity:0}}100%{{opacity:0}}" if frame==0 else
-              f"0%{{opacity:0}}{begin}%{{opacity:1}}{finish}%{{opacity:0}}100%{{opacity:0}}")
-        # Discrete frame changes, no transparency or game-like floating.
-        css.append(f'@keyframes stride{frame}{{{keys}}}.stride-{frame}{{animation:stride{frame} .76s steps(1,end) infinite}}')
-    css.append('@media (prefers-reduced-motion:reduce){.route,.catVisibility,.meow,.star,.spark,.paw,.sleep,.rest,.walking,.stride{animation:none!important}.meow,.spark,.paw,.sleep,.walking{opacity:0!important}.rest{opacity:1!important}}')
+    movement=build_motion(active,weeks)
+    duration=movement["duration"]
+    css=motion_css(movement)
     title="Pixel Cat • The Commit Collector"
     desc="A pixel cat collects stars from the public GitHub contribution calendar. Each square is one day."
     a=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="title desc">',
        f'<title id="title">{esc(title)}</title><desc id="desc">{esc(desc)}</desc>',
-       '<style>'+''.join(css)+'</style>',
+       '<style>'+css+'</style>',
        f'<rect x="1" y="1" width="{W-2}" height="{H-2}" rx="13" fill="{p["bg"]}" stroke="{p["line"]}" stroke-width="2"/>',
        f'<rect x="14" y="14" width="{W-28}" height="51" rx="7" fill="{p["panel"]}"/>',
        f'<text x="28" y="36" fill="{p["text"]}" font-family="monospace" font-weight="bold" font-size="18">PIXEL CAT</text>',
@@ -290,16 +386,24 @@ def render(days, start, end, theme, bootstrap=False):
         a.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="2" fill="{p["levels"][level]}"><title>{esc(tooltip)}</title></rect>')
         if level and not bootstrap:
             cx,cy=x+CELL//2,y+CELL//2
-            a.append(f'<g class="star" style="animation:c{active_index} {duration:.3f}s linear infinite">{star(cx,cy,4,p["star"])}</g>')
-            a.append(f'<g class="spark" opacity="0" style="animation:b{active_index} {duration:.3f}s linear infinite" fill="{p["gold"]}"><rect x="{cx-8}" y="{cy-8}" width="3" height="3"/><rect x="{cx+6}" y="{cy-8}" width="3" height="3"/><rect x="{cx-8}" y="{cy+6}" width="3" height="3"/><rect x="{cx+6}" y="{cy+6}" width="3" height="3"/></g>')
-            a.append(f'<g class="paw" opacity="0" style="animation:p{active_index} {duration:.3f}s linear infinite" fill="{p["paw"]}"><circle cx="{cx}" cy="{cy+2}" r="2.4"/><circle cx="{cx-3}" cy="{cy-2}" r="1.2"/><circle cx="{cx}" cy="{cy-3.4}" r="1.2"/><circle cx="{cx+3}" cy="{cy-2}" r="1.2"/></g>')
+            a.append(f'<g class="star" style="animation:c{active_index} {duration:.6f}s linear infinite">{star(cx,cy,4,p["star"])}</g>')
+            a.append(f'<g class="spark" opacity="0" style="animation:b{active_index} {duration:.6f}s linear infinite" fill="{p["gold"]}"><rect x="{cx-8}" y="{cy-8}" width="3" height="3"/><rect x="{cx+6}" y="{cy-8}" width="3" height="3"/><rect x="{cx-8}" y="{cy+6}" width="3" height="3"/><rect x="{cx+6}" y="{cy+6}" width="3" height="3"/></g>')
+            a.append(f'<g class="paw" opacity="0" style="animation:p{active_index} {duration:.6f}s linear infinite" fill="{p["paw"]}"><circle cx="{cx}" cy="{cy+2}" r="2.4"/><circle cx="{cx-3}" cy="{cy-2}" r="1.2"/><circle cx="{cx}" cy="{cy-3.4}" r="1.2"/><circle cx="{cx+3}" cy="{cy-2}" r="1.2"/></g>')
             active_index+=1
-    # Cat's paws land on the tile. Separate walking, resting and curled poses.
-    a.append(f'<g class="route"><g class="catVisibility"><ellipse cy="5" rx="30" ry="4" fill="{p["shadow"]}" opacity=".42"/><g class="walking" transform="translate(-41,-68)">{walk_sprite(82)}</g><g class="rest" transform="translate(-41,-68)">{cat(82,frame=2)}</g><g class="sleep"><g transform="translate(-41,-68)">{cat(82,sleeping=True)}</g><text x="-1" y="-50" fill="{p["gold"]}" font-family="monospace" font-weight="bold" font-size="11">z z z</text></g><g class="meow" transform="translate(-35,-87)"><rect x="0" y="0" width="72" height="19" rx="5" fill="{p["panel"]}" stroke="{p["line"]}"/><path d="M30 19l5 5 5-5" fill="{p["panel"]}" stroke="{p["line"]}"/><text x="36" y="13" fill="{p["gold"]}" text-anchor="middle" font-size="11" font-family="monospace">meow :3</text></g></g></g>')
-    a.append(f'<path d="M28 254H{W-28}" stroke="{p["line"]}"/>')
+    # Ground anchor, independent airborne transform and action-specific sprites.
+    # Source art has a common foot baseline at image pixel 81 of 96-wide canvas.
+    foot=CAT_WIDTH*81/96
+    sprite_groups="".join(f'<g class="pose pose-{name}">{pose_art(name)}</g>' for name in POSES)
+    fx,fy=movement["first"]
+    a.append(f'<g class="route" style="transform:translate({fx}px,{fy}px)"><g class="catVisibility">'
+             f'<ellipse class="groundShadow" cy="2" rx="23" ry="3.3" fill="{p["shadow"]}" opacity=".35"/>'
+             f'<g class="airbody"><g transform="translate({-CAT_WIDTH/2},{-foot})">{sprite_groups}</g></g>'
+             f'<g class="dream" opacity="0"><text x="1" y="-46" fill="{p["gold"]}" font-family="monospace" font-weight="bold" font-size="11">z z z</text></g>'
+             f'<g class="meow" opacity="0" transform="translate(-35,-82)"><rect x="0" y="0" width="72" height="19" rx="5" fill="{p["panel"]}" stroke="{p["line"]}"/><path d="M30 19l5 5 5-5" fill="{p["panel"]}" stroke="{p["line"]}"/><text x="36" y="13" fill="{p["gold"]}" text-anchor="middle" font-size="11" font-family="monospace">meow :3</text></g></g></g>')
+    a.append(f'<path d="M28 285H{W-28}" stroke="{p["line"]}"/>')
     bottom=("Waiting for GitHub's first automated data refresh." if bootstrap else f"{start.strftime('%d %b %Y')} – {end.strftime('%d %b %Y')}   ·   {current}d current streak")
-    a.append(f'<text x="28" y="278" fill="{p["muted"]}" font-family="monospace" font-size="11">{esc(bottom)}</text>')
-    a.append(f'<text x="{W-28}" y="278" fill="{p["gold"]}" text-anchor="end" font-family="monospace" font-size="11">{"A tiny cat is getting ready…" if bootstrap else "●  Real GitHub activity • updated daily"}</text></svg>')
+    a.append(f'<text x="28" y="309" fill="{p["muted"]}" font-family="monospace" font-size="11">{esc(bottom)}</text>')
+    a.append(f'<text x="{W-28}" y="309" fill="{p["gold"]}" text-anchor="end" font-family="monospace" font-size="11">{"A tiny cat is getting ready…" if bootstrap else "●  Real GitHub activity • updated daily"}</text></svg>')
     return "".join(a)
 
 def main():
@@ -327,3 +431,4 @@ def main():
 
 if __name__=="__main__":
     main()
+
