@@ -53,12 +53,16 @@ def cat(width=82, frame=0, sleeping=False):
 # Additional action-specific artwork: forward-facing walk, anticipation,
 # takeoff, flight, descent, landing and a relaxed stance.
 MOTION_SPRITES = json.loads((OUT / "cat-motion.json").read_text(encoding="utf-8"))
-POSES = ("down_l", "down_mid", "down_r", "crouch", "launch", "air", "descend", "land", "stand", "sleep")
+ACTION_POSES = ("down_l", "down_mid", "down_r", "crouch", "launch", "air", "descend", "land", "stand", "sleep")
+SIDE_POSES = tuple(f"side_{i}" for i in range(8))
+POSES = ACTION_POSES + SIDE_POSES
 
 def pose_art(pose):
     if pose == "sleep":
         return cat(CAT_WIDTH, sleeping=True)
-    idx = POSES.index(pose)
+    if pose.startswith("side_"):
+        return cat(CAT_WIDTH, frame=int(pose.rsplit("_",1)[1]))
+    idx = ACTION_POSES.index(pose)
     h = CAT_WIDTH * MOTION_SPRITES["height"] / MOTION_SPRITES["width"]
     return (f'<image x="0" y="0" width="{CAT_WIDTH}" height="{h:.3f}" '
             f'href="data:image/png;base64,{MOTION_SPRITES["frames"][idx]}" '
@@ -199,12 +203,15 @@ def streak(values):
 def build_motion(active, weeks):
     """Visit active days in chronological (column, then row) order.
 
-    Adjacent cells in a column are walked down. All other transitions are
-    jumps: a planted crouch, continuous parabolic flight, and a soft landing.
-    A single shared timeline synchronizes poses, foot position and collection.
+    A side-facing entrance stroll begins at the left edge on the row of the
+    first active day. No collection occurs until the first active square.
+    Adjacent cells in a column are then walked down. All other transitions
+    jump: a planted crouch, continuous parabolic flight, and soft landing.
+    A shared timeline synchronizes poses, foot position and collection.
     """
     positions = [(LEFT+d[1]*STEP+CELL/2, TOP+d[2]*STEP+CELL/2, d[1], d[2]) for d in active]
-    first = positions[0][:2] if positions else (LEFT+(weeks-1)*STEP+CELL/2, TOP+3*STEP+CELL/2)
+    destination = positions[0][:2] if positions else (LEFT+(weeks-1)*STEP+CELL/2, TOP+3*STEP+CELL/2)
+    first = (LEFT+CELL/2, destination[1])
     x, y = first
     # Each point: time, ground x/y, airborne height, x/y scale, pitch.
     points = [(0., x, y, 0., 1., 1., 0.)]
@@ -228,7 +235,23 @@ def build_motion(active, weeks):
             assert time > poses[-1][0]
             poses.append((time,name))
 
+    # Intro: a genuine side-profile stroll, rather than an instantaneous
+    # appearance on the first contribution. The original 8-frame tabby
+    # walk cycles at a steady cadence while crossing the inactive squares.
     point(t,x,y)
+    nx,ny=destination
+    intro_seconds=(nx-x)/68.
+    if intro_seconds>1e-8:
+        step=.092
+        k=0
+        while k*step < intro_seconds-1e-8:
+            pose(t+k*step,SIDE_POSES[k%len(SIDE_POSES)])
+            k+=1
+        t+=intro_seconds
+        point(t,nx,ny)
+    x,y=nx,ny
+    entrance_end=t
+    pose(t,"stand")
     if active:
         hits.append(t)
     for i, (nx,ny,col,row) in enumerate(positions[1:],1):
@@ -296,7 +319,7 @@ def build_motion(active, weeks):
     point(fade,x,y)
     point(duration,x,y)
     return dict(points=points,poses=poses,hits=hits,modes=modes,first=first,
-                last=(x,y),travel=travel,settle=settle,fade=fade,duration=duration)
+                last=(x,y),entrance_end=entrance_end,travel=travel,settle=settle,fade=fade,duration=duration)
 
 
 def motion_css(m):
@@ -426,7 +449,7 @@ def main():
     OUT.mkdir(exist_ok=True)
     (OUT/"header.svg").write_text(header(),encoding="utf-8")
     for theme in THEMES:
-        (OUT/f"pixel-cat-{theme}.svg").write_text(render(days,start,end,theme,args.bootstrap),encoding="utf-8")
+        (OUT/f"pixel-cat-journey-{theme}.svg").write_text(render(days,start,end,theme,args.bootstrap),encoding="utf-8")
     print(f"Generated {len(days)} calendar entries in both color themes.")
 
 if __name__=="__main__":
