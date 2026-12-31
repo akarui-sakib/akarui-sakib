@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/header-retro.svg" alt="Tanvir Hasan Sakib :3 — CSE Student; Aspiring Data Scientist; Game Development; Complex Problem solving" width="100%">
+  <img src="assets/header-nap.svg" alt="Tanvir Hasan Sakib :3 — CSE Student; Aspiring Data Scientist; Game Development; Complex Problem solving — sleeping pixel cat by a retro computer" width="100%">
 
   [![Portfolio](https://img.shields.io/badge/Portfolio-523A2E?style=for-the-badge&logo=githubpages&logoColor=F4EFE6)](https://akarui-sakib.github.io/)
   [![LinkedIn](https://img.shields.io/badge/LinkedIn-52634A?style=for-the-badge&logo=linkedin&logoColor=F4EFE6)](https://www.linkedin.com/in/tanvir-hasan-sakib-068041366)
