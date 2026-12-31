@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Generate both color themes
         env:
@@ -37,6 +39,7 @@ jobs:
           git add assets/header.svg assets/pixel-cat-dark.svg assets/pixel-cat-light.svg
           if ! git diff --cached --quiet; then
             git commit -m "Refresh Pixel Cat contribution calendar"
+            git pull --rebase origin main
             git push origin HEAD:main
           else
             echo "Calendar is already current."
