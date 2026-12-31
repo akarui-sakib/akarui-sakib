@@ -21,8 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets"
 USER = "akarui-sakib"
-W, H = 920, 286
-LEFT, TOP, STEP, CELL = 34, 114, 16, 12
+W, H = 920, 302
+LEFT, TOP, STEP, CELL = 34, 130, 16, 12
 
 THEMES = {
     "dark": dict(bg="#292321", panel="#352C28", line="#594638", text="#F4EFE6",
@@ -33,146 +33,24 @@ THEMES = {
                   star="#A66D23", gold="#B77B36", light="#FFF4D8", paw="#A66D3C", shadow="#BAA68E")
 }
 
-# Original 36x26 pixel tabby. The four legs have separate gait phases,
-# with planted feet travelling back and lifted feet swinging forward.
-CW, CH = 36, 26
-PIXELS = {
-    "o":"#35251E", "d":"#754128", "f":"#AE633B", "r":"#CB7535",
-    "m":"#E89A4C", "l":"#F8B76A", "h":"#FFD08A", "w":"#FFF0CF",
-    "c":"#E9C392", "p":"#D98279", "e":"#2A241F", "i":"#78AAB2",
-    "s":"#FFFBF0"
-}
+# Reference-inspired original hand-pixel-style artwork, stored as a compact
+# transparent nine-frame PNG atlas. All walking frames share the same scale,
+# head position, and planted-paw baseline. Frame eight is a curled sleeping pose.
+SPRITES = json.loads((OUT / "cat-sprites.json").read_text(encoding="utf-8"))
 
 def esc(value):
     return html.escape(str(value), quote=True)
 
-def poly_mask(points):
-    """Rasterize onto the pixel grid, no external libraries required."""
-    result=set()
-    for y in range(CH):
-        for x in range(CW):
-            px,py=x+.5,y+.5
-            inside=False
-            for i,(ax,ay) in enumerate(points):
-                bx,by=points[i-1]
-                if (ay>py)!=(by>py) and px < (bx-ax)*(py-ay)/(by-ay)+ax:
-                    inside=not inside
-            if inside:
-                result.add((x,y))
-    return result
+def cat(width=82, frame=0, sleeping=False):
+    idx = 8 if sleeping else frame % 8
+    height = width * SPRITES["height"] / SPRITES["width"]
+    image = SPRITES["frames"][idx]
+    return (f'<image x="0" y="0" width="{width}" height="{height:.3f}" '
+            f'href="data:image/png;base64,{image}" style="image-rendering:pixelated" '
+            f'preserveAspectRatio="xMidYMid meet"/>')
 
-def paint(grid, points, color, outlined=False):
-    pixels=poly_mask(points)
-    if outlined:
-        for x,y in pixels:
-            for ox,oy in ((-1,0),(1,0),(0,-1),(0,1)):
-                q=(x+ox,y+oy)
-                if 0<=q[0]<CW and 0<=q[1]<CH:
-                    grid[q]="o"
-    for p in pixels:
-        grid[p]=color
-
-def dots(grid, color, points):
-    for x,y in points:
-        if 0<=x<CW and 0<=y<CH:
-            grid[x,y]=color
-
-def sprite_grid(frame=0, sleeping=False):
-    g={}
-    if sleeping:
-        # A curled up tabby with a tucked tail, closed eyes and folded paws.
-        paint(g,[(5,15),(7,10),(12,8),(21,8),(27,10),(29,16),(26,21),(10,21),(5,18)],"m",True)
-        paint(g,[(7,15),(9,12),(17,11),(22,13),(20,16),(11,17),(9,19),(17,20),(24,19),(24,21),(10,22),(6,19)],"r",True)
-        paint(g,[(10,12),(13,10),(15,10),(14,14),(11,15)],"f")
-        paint(g,[(18,9),(21,9),(22,12),(20,14),(18,12)],"f")
-        paint(g,[(21,14),(25,12),(29,13),(32,16),(32,19),(29,21),(21,21),(19,18)],"m",True)
-        paint(g,[(22,14),(22,8),(26,11),(28,14)],"l",True)
-        paint(g,[(28,13),(31,9),(32,15)],"l",True)
-        paint(g,[(23,11),(24,12),(24,14),(23,13)],"p")
-        paint(g,[(26,17),(30,16),(32,18),(31,20),(25,20),(24,19)],"w")
-        dots(g,"o",[(24,16),(25,16),(26,17),(29,16),(30,16)])
-        dots(g,"p",[(31,17)])
-        paint(g,[(22,20),(27,20),(28,22),(22,22)],"w",True)
-        return g
-
-    # Tail is long, raised, articulated and ringed like an orange tabby's.
-    sway=(0,-1,-1,0,1,1,0,0)[frame%8]
-    paint(g,[(10,14),(8,15),(5,14),(3,12),(2,9+sway),(2,5+sway),(4,4+sway),(5,5+sway),
-             (5,9+sway),(6,11),(9,11),(11,12)],"m",True)
-    paint(g,[(2,6+sway),(5,6+sway),(5,8+sway),(2,8+sway)],"r")
-    paint(g,[(3,10+sway),(6,9+sway),(7,11),(5,12)],"r")
-    dots(g,"h",[(3,5+sway),(3,6+sway),(4,5+sway)])
-    # A natural four-beat gait. Far feet are shaded and offset in depth.
-    stride=((3,0),(1,0),(0,0),(-2,0),(-3,0),(-1,2),(1,3),(3,2))
-    def leg(hip, phase, far=False, front=False):
-        dx,lift=stride[(frame+phase)%8]
-        floor=23-int(far)-lift
-        ankle=hip+dx
-        joint=hip+(1 if front else -1)+(dx//2)
-        fur="f" if far else "m"
-        paint(g,[(hip-2,16),(hip+2,16),(joint+2,19),(ankle+1,floor-2),
-                 (ankle+3,floor-1),(ankle+3,floor+1),(ankle-1,floor+1),
-                 (ankle-2,floor-1),(joint-2,20),(hip-3,18)],fur,True)
-        paint(g,[(ankle-1,floor-1),(ankle+2,floor-1),(ankle+3,floor+1),(ankle-1,floor+1)],
-              "c" if far else "w")
-        dots(g,"d",[(joint,19)])
-    leg(12,4,True)
-    leg(25,6,True,True)
-    # Torso: visible shoulders and haunch, elongated back, warm light and tabby stripes.
-    paint(g,[(9,12),(11,10),(15,9),(21,9),(25,10),(27,13),(27,17),
-             (24,19),(13,19),(10,17),(9,15)],"m",True)
-    paint(g,[(11,11),(15,10),(21,10),(24,11),(24,13),(15,12),(11,14)],"l")
-    paint(g,[(10,16),(13,18),(24,18),(25,16),(26,15),(26,18),(23,19),(13,19)],"r")
-    paint(g,[(15,17),(20,17),(23,16),(24,18),(21,19),(15,19)],"c")
-    paint(g,[(12,10),(14,10),(14,12),(13,14),(11,14),(12,12)],"r")
-    paint(g,[(17,9),(19,10),(18,12),(18,15),(16,14),(17,12)],"r")
-    paint(g,[(21,10),(23,10),(23,12),(22,14),(20,13)],"r")
-    # Near legs are drawn after the torso: four feet, not a sliding silhouette.
-    leg(13,0)
-    leg(24,2,False,True)
-    # Head and two pointed ears. Slight three-quarter view gives both eyes and muzzle.
-    paint(g,[(21,5),(21,1),(24,2),(27,5),(29,5),(32,1),(34,2),(34,8),
-             (35,10),(35,13),(33,16),(29,17),(24,16),(21,13),(20,10)],"m",True)
-    paint(g,[(22,2),(24,3),(25,6),(22,6)],"p")
-    paint(g,[(32,3),(33,2),(33,7),(30,6)],"p")
-    paint(g,[(23,6),(27,5),(31,5),(33,8),(32,9),(28,8),(24,9)],"l")
-    paint(g,[(26,5),(27,5),(27,7),(26,8),(25,7)],"r")
-    paint(g,[(29,5),(30,5),(30,8),(29,9),(28,7)],"r")
-    paint(g,[(21,9),(23,9),(24,10),(22,11),(21,11)],"r")
-    paint(g,[(33,9),(35,10),(35,11),(33,11)],"r")
-    # Big dark, blue-green eyes with glints; cream muzzle, cheeks and bib.
-    paint(g,[(23,10),(24,9),(26,9),(27,10),(27,12),(25,13),(23,12)],"e")
-    paint(g,[(30,9),(32,9),(33,10),(33,12),(31,13),(30,12)],"e")
-    dots(g,"i",[(24,11),(25,12),(31,11),(32,12)])
-    dots(g,"s",[(24,10),(31,10)])
-    paint(g,[(26,13),(28,12),(30,12),(32,13),(34,13),(34,15),(31,16),(27,16),(24,14)],"w")
-    dots(g,"p",[(28,13),(29,13),(30,13)])
-    dots(g,"o",[(29,14),(28,15),(30,15)])
-    dots(g,"d",[(25,13),(25,14),(33,14)])
-    paint(g,[(24,16),(29,17),(28,19),(25,20),(24,18)],"w")
-    return g
-
-def cat(pixel=2, x=0, y=0, frame=0, sleeping=False):
-    # Merge neighbouring pixels of the same colour to keep animations lightweight.
-    grid=sprite_grid(frame, sleeping)
-    parts=[]
-    for ry in range(CH):
-        rx=0
-        while rx<CW:
-            c=grid.get((rx,ry))
-            if not c:
-                rx+=1
-                continue
-            end=rx+1
-            while end<CW and grid.get((end,ry))==c:
-                end+=1
-            parts.append(f'<rect x="{x+rx*pixel}" y="{y+ry*pixel}" width="{(end-rx)*pixel}" height="{pixel}" fill="{PIXELS[c]}"/>')
-            rx=end
-    return '<g shape-rendering="crispEdges">'+"".join(parts)+'</g>'
-
-def walk_sprite(pixel=2):
-    # Fixed-size frames; CSS swaps them discretely rather than crossfading.
-    return "".join(f'<g class="stride stride-{f}">{cat(pixel, frame=f)}</g>' for f in range(8))
+def walk_sprite(width=82):
+    return "".join(f'<g class="stride stride-{f}">{cat(width, frame=f)}</g>' for f in range(8))
 
 def request(url, data=None, token=None):
     headers = {"User-Agent":"PixelCat-Profile-Calendar/1.0","Accept":"application/json" if data else "text/html"}
@@ -292,7 +170,7 @@ def header():
 <path d="M616 193l181-1 18 16H602z" fill="#CEB28C" stroke="#594432" stroke-width="2"/>
 <path d="M624 196h169m-174 5h180m-169-8v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13" stroke="#87745D" opacity=".8"/>
 <path d="M846 173h28v29q0 7-14 7t-14-7z" fill="#A97047" stroke="#402C21" stroke-width="2"/><ellipse cx="860" cy="173" rx="14" ry="4" fill="#2F211B"/><path d="M874 180q18 0 9 14h-9" fill="none" stroke="#BE926B" stroke-width="3"/><path d="M855 164q-6-6 0-12m8 12q-6-6 0-12" fill="none" stroke="#D5BEA6" opacity=".8"/>
-<g transform="translate(526 134)">{cat(3,frame=2)}</g>
+<g transform="translate(521 109)">{cat(112,frame=2)}</g>
 </g></svg>'''
 
 def streak(values):
@@ -324,14 +202,14 @@ def render(days, start, end, theme, bootstrap=False):
     # Walk at a distance-based pace rather than bobbing between calendar cells.
     # Each successful collection gets a short planted stance.
     positions=[(LEFT+d[1]*STEP+CELL/2, TOP+d[2]*STEP+CELL/2) for d in active]
-    start_pos=(40,TOP+50)
+    start_pos=(45,TOP+50)
     if not positions:
         positions=[(LEFT+(weeks-1)*STEP,TOP+40)]
     previous=start_pos
     segments=[]
     for x,y in positions:
         distance=math.hypot(x-previous[0],y-previous[1])
-        segments.append(max(.25,distance/48)+.14)
+        segments.append(max(.25,distance/45)+.14)
         previous=x,y
     base_travel=sum(segments)
     # Dense calendars run a little faster; sparse calendars retain a true stroll.
@@ -368,7 +246,7 @@ def render(days, start, end, theme, bootstrap=False):
         f"@keyframes restOn{{0%,{end_time-.04:.3f}%{{opacity:0}}{end_time:.3f}%,{sleep_time-.04:.3f}%{{opacity:1}}{sleep_time:.3f}%,100%{{opacity:0}}}}",
         f"@keyframes sleep{{0%,{sleep_time-.04:.3f}%{{opacity:0}}{sleep_time:.3f}%,{fade_time:.3f}%{{opacity:1}}100%{{opacity:0}}}}",
         f"@keyframes disappear{{0%,{fade_time-.8:.3f}%{{opacity:1}}{fade_time:.3f}%,100%{{opacity:0}}}}",
-        f'.route{{animation:route {duration:.3f}s linear infinite;transform:translate(40px,{TOP+50}px)}}',
+        f'.route{{animation:route {duration:.3f}s linear infinite;transform:translate(45px,{TOP+50}px)}}',
         f'.catVisibility{{animation:disappear {duration:.3f}s linear infinite}}',
         f'.walking{{animation:walkOn {duration:.3f}s linear infinite}}',
         f'.rest{{opacity:0;animation:restOn {duration:.3f}s linear infinite}}',
@@ -382,7 +260,7 @@ def render(days, start, end, theme, bootstrap=False):
         keys=(f"0%{{opacity:1}}{finish}%{{opacity:0}}100%{{opacity:0}}" if frame==0 else
               f"0%{{opacity:0}}{begin}%{{opacity:1}}{finish}%{{opacity:0}}100%{{opacity:0}}")
         # Discrete frame changes, no transparency or game-like floating.
-        css.append(f'@keyframes stride{frame}{{{keys}}}.stride-{frame}{{animation:stride{frame} .64s steps(1,end) infinite}}')
+        css.append(f'@keyframes stride{frame}{{{keys}}}.stride-{frame}{{animation:stride{frame} .76s steps(1,end) infinite}}')
     css.append('@media (prefers-reduced-motion:reduce){.route,.catVisibility,.meow,.star,.spark,.paw,.sleep,.rest,.walking,.stride{animation:none!important}.meow,.spark,.paw,.sleep,.walking{opacity:0!important}.rest{opacity:1!important}}')
     title="Pixel Cat • The Commit Collector"
     desc="A pixel cat collects stars from the public GitHub contribution calendar. Each square is one day."
@@ -417,11 +295,11 @@ def render(days, start, end, theme, bootstrap=False):
             a.append(f'<g class="paw" opacity="0" style="animation:p{active_index} {duration:.3f}s linear infinite" fill="{p["paw"]}"><circle cx="{cx}" cy="{cy+2}" r="2.4"/><circle cx="{cx-3}" cy="{cy-2}" r="1.2"/><circle cx="{cx}" cy="{cy-3.4}" r="1.2"/><circle cx="{cx+3}" cy="{cy-2}" r="1.2"/></g>')
             active_index+=1
     # Cat's paws land on the tile. Separate walking, resting and curled poses.
-    a.append(f'<g class="route"><g class="catVisibility"><ellipse cy="5" rx="28" ry="4" fill="{p["shadow"]}" opacity=".42"/><g class="walking" transform="translate(-36,-46)">{walk_sprite(2)}</g><g class="rest" transform="translate(-36,-46)">{cat(2,frame=2)}</g><g class="sleep"><g transform="translate(-36,-42)">{cat(2,sleeping=True)}</g><text x="-1" y="-36" fill="{p["gold"]}" font-family="monospace" font-weight="bold" font-size="11">z z z</text></g><g class="meow" transform="translate(-35,-69)"><rect x="0" y="0" width="72" height="19" rx="5" fill="{p["panel"]}" stroke="{p["line"]}"/><path d="M30 19l5 5 5-5" fill="{p["panel"]}" stroke="{p["line"]}"/><text x="36" y="13" fill="{p["gold"]}" text-anchor="middle" font-size="11" font-family="monospace">meow :3</text></g></g></g>')
-    a.append(f'<path d="M28 238H{W-28}" stroke="{p["line"]}"/>')
+    a.append(f'<g class="route"><g class="catVisibility"><ellipse cy="5" rx="30" ry="4" fill="{p["shadow"]}" opacity=".42"/><g class="walking" transform="translate(-41,-68)">{walk_sprite(82)}</g><g class="rest" transform="translate(-41,-68)">{cat(82,frame=2)}</g><g class="sleep"><g transform="translate(-41,-68)">{cat(82,sleeping=True)}</g><text x="-1" y="-50" fill="{p["gold"]}" font-family="monospace" font-weight="bold" font-size="11">z z z</text></g><g class="meow" transform="translate(-35,-87)"><rect x="0" y="0" width="72" height="19" rx="5" fill="{p["panel"]}" stroke="{p["line"]}"/><path d="M30 19l5 5 5-5" fill="{p["panel"]}" stroke="{p["line"]}"/><text x="36" y="13" fill="{p["gold"]}" text-anchor="middle" font-size="11" font-family="monospace">meow :3</text></g></g></g>')
+    a.append(f'<path d="M28 254H{W-28}" stroke="{p["line"]}"/>')
     bottom=("Waiting for GitHub's first automated data refresh." if bootstrap else f"{start.strftime('%d %b %Y')} – {end.strftime('%d %b %Y')}   ·   {current}d current streak")
-    a.append(f'<text x="28" y="262" fill="{p["muted"]}" font-family="monospace" font-size="11">{esc(bottom)}</text>')
-    a.append(f'<text x="{W-28}" y="262" fill="{p["gold"]}" text-anchor="end" font-family="monospace" font-size="11">{"A tiny cat is getting ready…" if bootstrap else "●  Real GitHub activity • updated daily"}</text></svg>')
+    a.append(f'<text x="28" y="278" fill="{p["muted"]}" font-family="monospace" font-size="11">{esc(bottom)}</text>')
+    a.append(f'<text x="{W-28}" y="278" fill="{p["gold"]}" text-anchor="end" font-family="monospace" font-size="11">{"A tiny cat is getting ready…" if bootstrap else "●  Real GitHub activity • updated daily"}</text></svg>')
     return "".join(a)
 
 def main():
