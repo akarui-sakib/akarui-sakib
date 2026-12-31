@@ -46,6 +46,7 @@ When I'm not coding, you'll probably find me thinking about my next project — 
 | **Blade & Bullet** | A real-time 3D cowboy-versus-samurai duel. | [Play](https://blade-and-bullet.onrender.com/) · [Code](https://github.com/akarui-sakib/Blade-X-Bullet) |
 | **Cardicts** | Multiplayer Call Bridge with animated gameplay and AI bots. | [Play](https://cardicts.onrender.com/) · [Code](https://github.com/akarui-sakib/CarDicts) |
 | **Escape The Impossible** | An escape-room puzzle game. | [Play](https://akarui-sakib.github.io/impossible-room/) · [Code](https://github.com/akarui-sakib/Escape-The-Impossible) |
+| **The Midnight Snack Thief** | A 3D cat stealth game with sound-sensitive parents, a watchful dog and a midnight kitchen heist. | [Play](https://akarui-sakib.github.io/midnight-snack-thief/) · [Code](https://github.com/akarui-sakib/Midnight-snack-thief) |
 
 <div align="center">
   <sub>More details and experiments on my <a href="https://akarui-sakib.github.io/">portfolio</a>. Thanks for stopping by! ♡</sub>
