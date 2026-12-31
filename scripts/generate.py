@@ -21,8 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets"
 USER = "akarui-sakib"
-W, H = 920, 268
-LEFT, TOP, STEP, CELL = 34, 98, 16, 12
+W, H = 920, 286
+LEFT, TOP, STEP, CELL = 34, 114, 16, 12
 
 THEMES = {
     "dark": dict(bg="#292321", panel="#352C28", line="#594638", text="#F4EFE6",
@@ -33,52 +33,146 @@ THEMES = {
                   star="#A66D23", gold="#B77B36", light="#FFF4D8", paw="#A66D3C", shadow="#BAA68E")
 }
 
-# Original 17-by-14 tabby sprite, drawn one pixel at a time.
-CAT = (
-    "...........o...o.",
-    "..........oOo.Oo.",
-    "..........oOOoOo.",
-    ".........oOOOBOOo",
-    "oo......oOOBOOOOo",
-    "oOo....oOOBOWOWWo",
-    ".oOo..oOOOOOWKWwo",
-    "..oOOoOOBOOOWWWo.",
-    "...oOOOOOOOOOWo..",
-    "....oOOBOOOOOWo..",
-    "....oOOOOOOWWo...",
-    "....oOo..oOWo....",
-    "....ooo..oooo....",
-    ".................",
-)
-PIXELS = {"o":"#57382A","O":"#E7A05B","B":"#C67A3D","W":"#FFF0D0","K":"#272521","w":"#CE827A"}
+# Original 36x26 pixel tabby. The four legs have separate gait phases,
+# with planted feet travelling back and lifted feet swinging forward.
+CW, CH = 36, 26
+PIXELS = {
+    "o":"#35251E", "d":"#754128", "f":"#AE633B", "r":"#CB7535",
+    "m":"#E89A4C", "l":"#F8B76A", "h":"#FFD08A", "w":"#FFF0CF",
+    "c":"#E9C392", "p":"#D98279", "e":"#2A241F", "i":"#78AAB2",
+    "s":"#FFFBF0"
+}
 
 def esc(value):
     return html.escape(str(value), quote=True)
 
-NAP = (
-    ".................",
-    ".........o...o...",
-    "........oOo.Oo...",
-    ".......oOOOoOOo..",
-    "...ooooOOOBOOOOo.",
-    "..oOOOBOOOOWOWWo.",
-    ".oOBOOOOOOOWwWWo.",
-    ".oOOOOBOOOOOWWo..",
-    "..oOOOOOOOOOOo...",
-    "...ooooooooooo...",
-    ".................",
-    ".................",
-    ".................",
-    ".................",
-)
+def poly_mask(points):
+    """Rasterize onto the pixel grid, no external libraries required."""
+    result=set()
+    for y in range(CH):
+        for x in range(CW):
+            px,py=x+.5,y+.5
+            inside=False
+            for i,(ax,ay) in enumerate(points):
+                bx,by=points[i-1]
+                if (ay>py)!=(by>py) and px < (bx-ax)*(py-ay)/(by-ay)+ax:
+                    inside=not inside
+            if inside:
+                result.add((x,y))
+    return result
 
-def cat(pixel=2, x=0, y=0, matrix=CAT):
-    parts = []
-    for ry, row in enumerate(matrix):
-        for rx, c in enumerate(row):
-            if c in PIXELS:
-                parts.append(f'<rect x="{x+rx*pixel}" y="{y+ry*pixel}" width="{pixel}" height="{pixel}" fill="{PIXELS[c]}"/>')
-    return '<g shape-rendering="crispEdges">' + "".join(parts) + '</g>'
+def paint(grid, points, color, outlined=False):
+    pixels=poly_mask(points)
+    if outlined:
+        for x,y in pixels:
+            for ox,oy in ((-1,0),(1,0),(0,-1),(0,1)):
+                q=(x+ox,y+oy)
+                if 0<=q[0]<CW and 0<=q[1]<CH:
+                    grid[q]="o"
+    for p in pixels:
+        grid[p]=color
+
+def dots(grid, color, points):
+    for x,y in points:
+        if 0<=x<CW and 0<=y<CH:
+            grid[x,y]=color
+
+def sprite_grid(frame=0, sleeping=False):
+    g={}
+    if sleeping:
+        # A curled up tabby with a tucked tail, closed eyes and folded paws.
+        paint(g,[(5,15),(7,10),(12,8),(21,8),(27,10),(29,16),(26,21),(10,21),(5,18)],"m",True)
+        paint(g,[(7,15),(9,12),(17,11),(22,13),(20,16),(11,17),(9,19),(17,20),(24,19),(24,21),(10,22),(6,19)],"r",True)
+        paint(g,[(10,12),(13,10),(15,10),(14,14),(11,15)],"f")
+        paint(g,[(18,9),(21,9),(22,12),(20,14),(18,12)],"f")
+        paint(g,[(21,14),(25,12),(29,13),(32,16),(32,19),(29,21),(21,21),(19,18)],"m",True)
+        paint(g,[(22,14),(22,8),(26,11),(28,14)],"l",True)
+        paint(g,[(28,13),(31,9),(32,15)],"l",True)
+        paint(g,[(23,11),(24,12),(24,14),(23,13)],"p")
+        paint(g,[(26,17),(30,16),(32,18),(31,20),(25,20),(24,19)],"w")
+        dots(g,"o",[(24,16),(25,16),(26,17),(29,16),(30,16)])
+        dots(g,"p",[(31,17)])
+        paint(g,[(22,20),(27,20),(28,22),(22,22)],"w",True)
+        return g
+
+    # Tail is long, raised, articulated and ringed like an orange tabby's.
+    sway=(0,-1,-1,0,1,1,0,0)[frame%8]
+    paint(g,[(10,14),(8,15),(5,14),(3,12),(2,9+sway),(2,5+sway),(4,4+sway),(5,5+sway),
+             (5,9+sway),(6,11),(9,11),(11,12)],"m",True)
+    paint(g,[(2,6+sway),(5,6+sway),(5,8+sway),(2,8+sway)],"r")
+    paint(g,[(3,10+sway),(6,9+sway),(7,11),(5,12)],"r")
+    dots(g,"h",[(3,5+sway),(3,6+sway),(4,5+sway)])
+    # A natural four-beat gait. Far feet are shaded and offset in depth.
+    stride=((3,0),(1,0),(0,0),(-2,0),(-3,0),(-1,2),(1,3),(3,2))
+    def leg(hip, phase, far=False, front=False):
+        dx,lift=stride[(frame+phase)%8]
+        floor=23-int(far)-lift
+        ankle=hip+dx
+        joint=hip+(1 if front else -1)+(dx//2)
+        fur="f" if far else "m"
+        paint(g,[(hip-2,16),(hip+2,16),(joint+2,19),(ankle+1,floor-2),
+                 (ankle+3,floor-1),(ankle+3,floor+1),(ankle-1,floor+1),
+                 (ankle-2,floor-1),(joint-2,20),(hip-3,18)],fur,True)
+        paint(g,[(ankle-1,floor-1),(ankle+2,floor-1),(ankle+3,floor+1),(ankle-1,floor+1)],
+              "c" if far else "w")
+        dots(g,"d",[(joint,19)])
+    leg(12,4,True)
+    leg(25,6,True,True)
+    # Torso: visible shoulders and haunch, elongated back, warm light and tabby stripes.
+    paint(g,[(9,12),(11,10),(15,9),(21,9),(25,10),(27,13),(27,17),
+             (24,19),(13,19),(10,17),(9,15)],"m",True)
+    paint(g,[(11,11),(15,10),(21,10),(24,11),(24,13),(15,12),(11,14)],"l")
+    paint(g,[(10,16),(13,18),(24,18),(25,16),(26,15),(26,18),(23,19),(13,19)],"r")
+    paint(g,[(15,17),(20,17),(23,16),(24,18),(21,19),(15,19)],"c")
+    paint(g,[(12,10),(14,10),(14,12),(13,14),(11,14),(12,12)],"r")
+    paint(g,[(17,9),(19,10),(18,12),(18,15),(16,14),(17,12)],"r")
+    paint(g,[(21,10),(23,10),(23,12),(22,14),(20,13)],"r")
+    # Near legs are drawn after the torso: four feet, not a sliding silhouette.
+    leg(13,0)
+    leg(24,2,False,True)
+    # Head and two pointed ears. Slight three-quarter view gives both eyes and muzzle.
+    paint(g,[(21,5),(21,1),(24,2),(27,5),(29,5),(32,1),(34,2),(34,8),
+             (35,10),(35,13),(33,16),(29,17),(24,16),(21,13),(20,10)],"m",True)
+    paint(g,[(22,2),(24,3),(25,6),(22,6)],"p")
+    paint(g,[(32,3),(33,2),(33,7),(30,6)],"p")
+    paint(g,[(23,6),(27,5),(31,5),(33,8),(32,9),(28,8),(24,9)],"l")
+    paint(g,[(26,5),(27,5),(27,7),(26,8),(25,7)],"r")
+    paint(g,[(29,5),(30,5),(30,8),(29,9),(28,7)],"r")
+    paint(g,[(21,9),(23,9),(24,10),(22,11),(21,11)],"r")
+    paint(g,[(33,9),(35,10),(35,11),(33,11)],"r")
+    # Big dark, blue-green eyes with glints; cream muzzle, cheeks and bib.
+    paint(g,[(23,10),(24,9),(26,9),(27,10),(27,12),(25,13),(23,12)],"e")
+    paint(g,[(30,9),(32,9),(33,10),(33,12),(31,13),(30,12)],"e")
+    dots(g,"i",[(24,11),(25,12),(31,11),(32,12)])
+    dots(g,"s",[(24,10),(31,10)])
+    paint(g,[(26,13),(28,12),(30,12),(32,13),(34,13),(34,15),(31,16),(27,16),(24,14)],"w")
+    dots(g,"p",[(28,13),(29,13),(30,13)])
+    dots(g,"o",[(29,14),(28,15),(30,15)])
+    dots(g,"d",[(25,13),(25,14),(33,14)])
+    paint(g,[(24,16),(29,17),(28,19),(25,20),(24,18)],"w")
+    return g
+
+def cat(pixel=2, x=0, y=0, frame=0, sleeping=False):
+    # Merge neighbouring pixels of the same colour to keep animations lightweight.
+    grid=sprite_grid(frame, sleeping)
+    parts=[]
+    for ry in range(CH):
+        rx=0
+        while rx<CW:
+            c=grid.get((rx,ry))
+            if not c:
+                rx+=1
+                continue
+            end=rx+1
+            while end<CW and grid.get((end,ry))==c:
+                end+=1
+            parts.append(f'<rect x="{x+rx*pixel}" y="{y+ry*pixel}" width="{(end-rx)*pixel}" height="{pixel}" fill="{PIXELS[c]}"/>')
+            rx=end
+    return '<g shape-rendering="crispEdges">'+"".join(parts)+'</g>'
+
+def walk_sprite(pixel=2):
+    # Fixed-size frames; CSS swaps them discretely rather than crossfading.
+    return "".join(f'<g class="stride stride-{f}">{cat(pixel, frame=f)}</g>' for f in range(8))
 
 def request(url, data=None, token=None):
     headers = {"User-Agent":"PixelCat-Profile-Calendar/1.0","Accept":"application/json" if data else "text/html"}
@@ -165,18 +259,24 @@ def star(x,y,r,fill):
 
 def header():
     # Tiny vintage CRT and original tabby: a single high-contrast illustrated banner.
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="920" height="248" viewBox="0 0 920 248" role="img" aria-label="Tanvir Hasan Sakib, CSE student and creative developer">
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="920" height="288" viewBox="0 0 920 288" role="img" aria-label="Tanvir Hasan Sakib. CSE Student, Aspiring Data Scientist, Game Development, Complex Problem solving">
 <title>Tanvir Hasan Sakib :3</title>
 <defs><pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".7" fill="#E5CAB1" opacity=".24"/></pattern><pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 0h4" stroke="#C8D6AA" opacity=".1"/></pattern></defs>
-<rect x="1" y="1" width="918" height="246" rx="14" fill="#523A2E" stroke="#8C6B54" stroke-width="2"/>
-<rect x="12" y="12" width="896" height="224" rx="8" fill="none" stroke="#B79A80" stroke-opacity=".45"/>
-<rect x="540" y="15" width="365" height="218" fill="url(#dots)"/>
-<text x="38" y="52" fill="#BFD0A2" font-family="monospace" font-size="13" letter-spacing="2.8">HELLO, WORLD. I'M</text>
-<text x="37" y="109" fill="#F4EFE6" font-family="Georgia,serif" font-size="48" letter-spacing="-2">Tanvir Hasan</text>
-<text x="37" y="159" fill="#F4EFE6" font-family="Georgia,serif" font-size="48" letter-spacing="-2">Sakib :3</text>
-<path d="M40 177H485" stroke="#A68871" stroke-width="1"/>
-<text x="39" y="203" fill="#E2D0BC" font-family="monospace" font-size="14">CSE student · Software &amp; game development</text>
+<rect x="1" y="1" width="918" height="286" rx="14" fill="#523A2E" stroke="#8C6B54" stroke-width="2"/>
+<rect x="12" y="12" width="896" height="264" rx="8" fill="none" stroke="#B79A80" stroke-opacity=".45"/>
+<rect x="540" y="15" width="365" height="258" fill="url(#dots)"/>
+<text x="38" y="44" fill="#BFD0A2" font-family="monospace" font-size="13" letter-spacing="2.8">HELLO, WORLD. I'M</text>
+<text x="37" y="96" fill="#F4EFE6" font-family="Georgia,serif" font-size="48" letter-spacing="-2">Tanvir Hasan</text>
+<text x="37" y="143" fill="#F4EFE6" font-family="Georgia,serif" font-size="48" letter-spacing="-2">Sakib :3</text>
+<path d="M40 159H485" stroke="#A68871" stroke-width="1"/>
+<g fill="#E2D0BC" font-family="monospace" font-size="16">
+<text x="39" y="185">- CSE Student</text>
+<text x="39" y="207">- Aspiring Data Scientist</text>
+<text x="39" y="229">- Game Development</text>
+<text x="39" y="251">- Complex Problem solving</text>
+</g>
 <!-- CRT desk vignette -->
+<g transform="translate(0 31)">
 <path d="M576 210H881" stroke="#C4A483" stroke-width="3"/>
 <rect x="624" y="42" width="212" height="124" rx="12" fill="#2F221C" opacity=".5"/>
 <rect x="613" y="32" width="212" height="124" rx="10" fill="#D9C4A4" stroke="#342720" stroke-width="3"/>
@@ -192,8 +292,8 @@ def header():
 <path d="M616 193l181-1 18 16H602z" fill="#CEB28C" stroke="#594432" stroke-width="2"/>
 <path d="M624 196h169m-174 5h180m-169-8v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13m15-13v13" stroke="#87745D" opacity=".8"/>
 <path d="M846 173h28v29q0 7-14 7t-14-7z" fill="#A97047" stroke="#402C21" stroke-width="2"/><ellipse cx="860" cy="173" rx="14" ry="4" fill="#2F211B"/><path d="M874 180q18 0 9 14h-9" fill="none" stroke="#BE926B" stroke-width="3"/><path d="M855 164q-6-6 0-12m8 12q-6-6 0-12" fill="none" stroke="#D5BEA6" opacity=".8"/>
-<g transform="translate(555 141)">{cat(4)}</g>
-</svg>'''
+<g transform="translate(526 134)">{cat(3,frame=2)}</g>
+</g></svg>'''
 
 def streak(values):
     longest=run=0
@@ -221,59 +321,69 @@ def render(days, start, end, theme, bootstrap=False):
     counts=[d[3] for d in dated if d[4]>0]
     has_counts=all(c is not None for c in counts)
     total=sum(c for c in counts if c is not None) if has_counts else None
-    # Each active day gets an individual star and a matching cat stop.
-    duration=max(28,min(96,len(active)*.27+12))
-    travel=duration-6
+    # Walk at a distance-based pace rather than bobbing between calendar cells.
+    # Each successful collection gets a short planted stance.
+    positions=[(LEFT+d[1]*STEP+CELL/2, TOP+d[2]*STEP+CELL/2) for d in active]
+    start_pos=(40,TOP+50)
+    if not positions:
+        positions=[(LEFT+(weeks-1)*STEP,TOP+40)]
+    previous=start_pos
+    segments=[]
+    for x,y in positions:
+        distance=math.hypot(x-previous[0],y-previous[1])
+        segments.append(max(.25,distance/48)+.14)
+        previous=x,y
+    base_travel=sum(segments)
+    # Dense calendars run a little faster; sparse calendars retain a true stroll.
+    travel=min(86,max(16,base_travel))
+    duration=travel+6
+    scale=travel/base_travel
     css=[]
-    points=[(0,18,TOP+50)]
-    start_x=LEFT-16
-    if not active:
-        for i in range(1,9):
-            points.append((i*78/9,LEFT+(weeks-1)*STEP*i/9,TOP+40+math.sin(i)*24))
-        points.append((80,LEFT+(weeks-1)*STEP,TOP+40))
-    else:
-        # Keep a monotone calendar route; lift slightly between landings.
-        positions=[(LEFT+d[1]*STEP+CELL/2, TOP+d[2]*STEP+CELL/2) for d in active]
-        previous=(18,TOP+50)
-        weights=[]
-        for x,y in positions:
-            weights.append(1+min(4,math.hypot(x-previous[0],y-previous[1])/95))
-            previous=x,y
-        fractions=sum(weights)+.5
-        elapsed=0
-        for i,(x,y) in enumerate(positions):
-            elapsed+=weights[i]
-            time=elapsed/fractions*travel/duration*100
-            prev=points[-1]
-            mid=(prev[0]+time)/2
-            points.append((mid,(prev[1]+x)/2,(prev[2]+y)/2-5))
-            points.append((time,x,y))
-            # The gold star disappears on landing; a blinking spark briefly replaces it.
-            pre=max(0,time-.06); after=min(98,time+max(.3,65/duration))
-            css.append(f'@keyframes c{i}{{0%,{pre:.3f}%{{opacity:1}}{time:.3f}%,100%{{opacity:0}}}}')
-            css.append(f'@keyframes b{i}{{0%,{pre:.3f}%{{opacity:0}}{time:.3f}%{{opacity:1}}{after:.3f}%,100%{{opacity:0}}}}')
+    points=[(0,*start_pos)]
+    elapsed=0
+    for i,((x,y),segment) in enumerate(zip(positions,segments)):
+        pause=min(.14*scale,.18)
+        elapsed+=segment*scale-pause
+        hit=elapsed/duration*100
+        points.append((hit,x,y))
+        elapsed+=pause
+        points.append((elapsed/duration*100,x,y))
+        if active:
+            pre=max(0,hit-.06)
+            after=min(98,hit+max(.3,65/duration))
+            css.append(f'@keyframes c{i}{{0%,{pre:.3f}%{{opacity:1}}{hit:.3f}%,100%{{opacity:0}}}}')
+            css.append(f'@keyframes b{i}{{0%,{pre:.3f}%{{opacity:0}}{hit:.3f}%{{opacity:1}}{after:.3f}%,100%{{opacity:0}}}}')
             css.append(f'@keyframes p{i}{{0%,{pre:.3f}%{{opacity:0}}{after:.3f}%,100%{{opacity:1}}}}')
     last=points[-1]
-    points.extend([(max(94,last[0]),last[1],last[2]),(97,last[1],last[2]),(100,18,TOP+50)])
-    # Remove any non-monotone duplicate keyframes (path uses only positions before final 91%).
-    path="".join(f"{t:.4f}%{{transform:translate({x:.2f}px,{y:.2f}px)}}" for t,x,y in points if t<=100)
-    end_time=max(last[0],travel/duration*100 if active else 81)
-    sleep_time=min(94,end_time+4)
+    end_time=travel/duration*100
+    meow_end=(travel+1.5)/duration*100
+    sleep_time=(travel+1.7)/duration*100
+    fade_time=(duration-.5)/duration*100
+    points.extend([(fade_time,last[1],last[2]),(100,*start_pos)])
+    path="".join(f"{t:.5f}%{{transform:translate({x:.2f}px,{y:.2f}px)}}" for t,x,y in points)
     css.extend([
         "@keyframes route{"+path+"}",
-        "@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}",
-        f"@keyframes meow{{0%,{end_time:.2f}%{{opacity:0}}{min(93,end_time+1):.2f}%{{opacity:1}}{sleep_time:.2f}%,100%{{opacity:0}}}}",
-        f"@keyframes sleep{{0%,{sleep_time-.1:.2f}%{{opacity:0}}{sleep_time:.2f}%,96%{{opacity:1}}98%,100%{{opacity:0}}}}",
-        f"@keyframes awake{{0%,{sleep_time-.1:.2f}%{{opacity:1}}{sleep_time:.2f}%,100%{{opacity:0}}}}",
-        f"@keyframes disappear{{0%,96%{{opacity:1}}98%,100%{{opacity:0}}}}",
-        f'.route{{animation:route {duration:.3f}s linear infinite;transform:translate(18px,{TOP+50}px)}}',
+        f"@keyframes meow{{0%,{end_time:.3f}%{{opacity:0}}{end_time+.1:.3f}%,{meow_end:.3f}%{{opacity:1}}{sleep_time:.3f}%,100%{{opacity:0}}}}",
+        f"@keyframes walkOn{{0%,{end_time-.04:.3f}%{{opacity:1}}{end_time:.3f}%,100%{{opacity:0}}}}",
+        f"@keyframes restOn{{0%,{end_time-.04:.3f}%{{opacity:0}}{end_time:.3f}%,{sleep_time-.04:.3f}%{{opacity:1}}{sleep_time:.3f}%,100%{{opacity:0}}}}",
+        f"@keyframes sleep{{0%,{sleep_time-.04:.3f}%{{opacity:0}}{sleep_time:.3f}%,{fade_time:.3f}%{{opacity:1}}100%{{opacity:0}}}}",
+        f"@keyframes disappear{{0%,{fade_time-.8:.3f}%{{opacity:1}}{fade_time:.3f}%,100%{{opacity:0}}}}",
+        f'.route{{animation:route {duration:.3f}s linear infinite;transform:translate(40px,{TOP+50}px)}}',
         f'.catVisibility{{animation:disappear {duration:.3f}s linear infinite}}',
-        '.bob{animation:bob .33s steps(2,end) infinite}',
-        f'.awake{{animation:awake {duration:.3f}s linear infinite}}',
+        f'.walking{{animation:walkOn {duration:.3f}s linear infinite}}',
+        f'.rest{{opacity:0;animation:restOn {duration:.3f}s linear infinite}}',
         f'.sleep{{opacity:0;animation:sleep {duration:.3f}s linear infinite}}',
         f'.meow{{opacity:0;animation:meow {duration:.3f}s linear infinite}}',
-        '@media (prefers-reduced-motion:reduce){.route,.catVisibility,.bob,.meow,.star,.spark,.paw,.sleep,.awake{animation:none!important}.meow,.spark,.paw,.sleep{opacity:0!important}}'
+        '.stride{opacity:0}.stride-0{opacity:1}',
     ])
+    for frame in range(8):
+        begin=frame*12.5
+        finish=(frame+1)*12.5
+        keys=(f"0%{{opacity:1}}{finish}%{{opacity:0}}100%{{opacity:0}}" if frame==0 else
+              f"0%{{opacity:0}}{begin}%{{opacity:1}}{finish}%{{opacity:0}}100%{{opacity:0}}")
+        # Discrete frame changes, no transparency or game-like floating.
+        css.append(f'@keyframes stride{frame}{{{keys}}}.stride-{frame}{{animation:stride{frame} .64s steps(1,end) infinite}}')
+    css.append('@media (prefers-reduced-motion:reduce){.route,.catVisibility,.meow,.star,.spark,.paw,.sleep,.rest,.walking,.stride{animation:none!important}.meow,.spark,.paw,.sleep,.walking{opacity:0!important}.rest{opacity:1!important}}')
     title="Pixel Cat • The Commit Collector"
     desc="A pixel cat collects stars from the public GitHub contribution calendar. Each square is one day."
     a=[f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="title desc">',
@@ -306,12 +416,12 @@ def render(days, start, end, theme, bootstrap=False):
             a.append(f'<g class="spark" opacity="0" style="animation:b{active_index} {duration:.3f}s linear infinite" fill="{p["gold"]}"><rect x="{cx-8}" y="{cy-8}" width="3" height="3"/><rect x="{cx+6}" y="{cy-8}" width="3" height="3"/><rect x="{cx-8}" y="{cy+6}" width="3" height="3"/><rect x="{cx+6}" y="{cy+6}" width="3" height="3"/></g>')
             a.append(f'<g class="paw" opacity="0" style="animation:p{active_index} {duration:.3f}s linear infinite" fill="{p["paw"]}"><circle cx="{cx}" cy="{cy+2}" r="2.4"/><circle cx="{cx-3}" cy="{cy-2}" r="1.2"/><circle cx="{cx}" cy="{cy-3.4}" r="1.2"/><circle cx="{cx+3}" cy="{cy-2}" r="1.2"/></g>')
             active_index+=1
-    # Cat is centered above the active tile; no copied sprite or external assets.
-    a.append(f'<g class="route"><g class="catVisibility"><ellipse cy="6" rx="13" ry="3" fill="{p["shadow"]}" opacity=".6"/><g class="awake"><g class="bob"><g transform="translate(-16,-22)">{cat(2)}</g></g></g><g class="sleep"><g transform="translate(-16,-15)">{cat(2,matrix=NAP)}</g><text x="-4" y="-22" fill="{p["gold"]}" font-family="monospace" font-size="11">z z z</text></g><g class="meow" transform="translate(-34,-47)"><rect x="0" y="0" width="72" height="19" rx="5" fill="{p["panel"]}" stroke="{p["line"]}"/><path d="M30 19l5 5 5-5" fill="{p["panel"]}" stroke="{p["line"]}"/><text x="36" y="13" fill="{p["gold"]}" text-anchor="middle" font-size="10" font-family="monospace">meow :3</text></g></g></g>')
-    a.append(f'<path d="M28 220H{W-28}" stroke="{p["line"]}"/>')
+    # Cat's paws land on the tile. Separate walking, resting and curled poses.
+    a.append(f'<g class="route"><g class="catVisibility"><ellipse cy="5" rx="28" ry="4" fill="{p["shadow"]}" opacity=".42"/><g class="walking" transform="translate(-36,-46)">{walk_sprite(2)}</g><g class="rest" transform="translate(-36,-46)">{cat(2,frame=2)}</g><g class="sleep"><g transform="translate(-36,-42)">{cat(2,sleeping=True)}</g><text x="-1" y="-36" fill="{p["gold"]}" font-family="monospace" font-weight="bold" font-size="11">z z z</text></g><g class="meow" transform="translate(-35,-69)"><rect x="0" y="0" width="72" height="19" rx="5" fill="{p["panel"]}" stroke="{p["line"]}"/><path d="M30 19l5 5 5-5" fill="{p["panel"]}" stroke="{p["line"]}"/><text x="36" y="13" fill="{p["gold"]}" text-anchor="middle" font-size="11" font-family="monospace">meow :3</text></g></g></g>')
+    a.append(f'<path d="M28 238H{W-28}" stroke="{p["line"]}"/>')
     bottom=("Waiting for GitHub's first automated data refresh." if bootstrap else f"{start.strftime('%d %b %Y')} – {end.strftime('%d %b %Y')}   ·   {current}d current streak")
-    a.append(f'<text x="28" y="244" fill="{p["muted"]}" font-family="monospace" font-size="11">{esc(bottom)}</text>')
-    a.append(f'<text x="{W-28}" y="244" fill="{p["gold"]}" text-anchor="end" font-family="monospace" font-size="11">{"A tiny cat is getting ready…" if bootstrap else "●  Real GitHub activity • updated daily"}</text></svg>')
+    a.append(f'<text x="28" y="262" fill="{p["muted"]}" font-family="monospace" font-size="11">{esc(bottom)}</text>')
+    a.append(f'<text x="{W-28}" y="262" fill="{p["gold"]}" text-anchor="end" font-family="monospace" font-size="11">{"A tiny cat is getting ready…" if bootstrap else "●  Real GitHub activity • updated daily"}</text></svg>')
     return "".join(a)
 
 def main():
