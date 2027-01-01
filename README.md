@@ -47,6 +47,7 @@ When I'm not coding, you'll probably find me thinking about my next project — 
 | **Cardicts** | Multiplayer Call Bridge with animated gameplay and AI bots. | [Play](https://cardicts.onrender.com/) · [Code](https://github.com/akarui-sakib/CarDicts) |
 | **Escape The Impossible** | An escape-room puzzle game. | [Play](https://akarui-sakib.github.io/impossible-room/) · [Code](https://github.com/akarui-sakib/Escape-The-Impossible) |
 | **The Midnight Snack Thief** | A 3D cat stealth game with sound-sensitive parents, a watchful dog and a midnight kitchen heist. | [Play](https://akarui-sakib.github.io/midnight-snack-thief/) · [Code](https://github.com/akarui-sakib/Midnight-snack-thief) |
+| **One of Them Is Lying** | A noir detective game with eight cases, witness interviews, an evidence board and a mystery creator. | [Play](https://akarui-sakib.github.io/one-of-them-is-lying/) · [Code](https://github.com/akarui-sakib/One-of-them-is-lying) |
 
 <div align="center">
   <sub>More details and experiments on my <a href="https://akarui-sakib.github.io/">portfolio</a>. Thanks for stopping by! ♡</sub>
