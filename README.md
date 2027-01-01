@@ -38,6 +38,7 @@ When I'm not coding, you'll probably find me thinking about my next project — 
 
 | Project | Description | Explore |
 | --- | --- | --- |
+| **Nextivo** | AI productivity workspace with schedule parsing, focus sessions, task management, reminders and progress insights. | [Live app](https://akarui-sakib.github.io/nextivo/) · [Code](https://github.com/akarui-sakib/Nextivo) |
 | **CalSa** | AI-powered nutrition and calorie-tracking PWA with offline food data. | [Repository](https://github.com/akarui-sakib/CalSa) |
 | **SuperShop Management System** | Team-built inventory and shop management application. | [Repository](https://github.com/akarui-sakib/SuperShop_management_system) |
 | **Chrono-Duel** | Tactical sword fighting with time echoes and adaptive opponent AI. | [Repository](https://github.com/akarui-sakib/Chrono-Duel) |
